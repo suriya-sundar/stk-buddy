@@ -25,6 +25,7 @@ jobs:
           cache-dependency-path: scanner/requirements.txt
       - run: pip install -r scanner/requirements.txt
       - run: python scanner/test_scan.py
+      - run: python scanner/test_fresh.py
       - run: python scanner/scan.py
       - name: Publish the new data
         run: |

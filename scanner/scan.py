@@ -16,6 +16,8 @@ import requests
 import yfinance as yf
 from yfinance.data import YfData
 
+import fresh
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "market_data.json"
 LIST_CACHE = ROOT / "data" / "nifty500.csv"
@@ -26,9 +28,11 @@ QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
 IST = timezone(timedelta(hours=5, minutes=30))
 SESSION_DONE = dtime(15, 45)   # 15:30 close plus a little settling time
 CHUNK = 50
+YEARS = 20                     # a monthly 200 EMA needs about 17
 MIN_BARS = 200                 # needed for a meaningful 200 EMA
 MIN_CAP_CR = 10_000
 MIN_COVERAGE = 0.85            # share of the index that must have price data
+MIN_HOURLY = 0.5               # below this the hourly signals are left out, never the whole scan
 
 # Trading themes that NSE has no industry for. Everything else uses NSE's own industry.
 THEMES = {
@@ -70,8 +74,8 @@ def load_index():
     return out
 
 
-def fetch_prices(symbols):
-    """Symbol -> OHLC frame. Prices are split-adjusted, not dividend-adjusted, like charts."""
+def fetch_prices(symbols, **span):
+    """Symbol -> price frame. Prices are split-adjusted, not dividend-adjusted, like charts."""
     got = {}
     for attempt in range(3):
         todo = [s for s in symbols if s not in got]
@@ -85,7 +89,7 @@ def fetch_prices(symbols):
         for i in range(0, len(todo), CHUNK):
             part = todo[i:i + CHUNK]
             try:
-                df = yf.download([s + ".NS" for s in part], period="3y", group_by="ticker",
+                df = yf.download([s + ".NS" for s in part], group_by="ticker", **span,
                                  auto_adjust=False, progress=False, threads=8)
             except Exception as e:
                 print(f"Price batch failed: {e}")
@@ -96,7 +100,7 @@ def fetch_prices(symbols):
                     h = df[s + ".NS"][["High", "Low", "Close"]].dropna()
                     if not h.empty:
                         got[s] = h
-            print(f"Prices: {len(got)}/{len(symbols)}", flush=True)
+            print(f"Prices, {span.get('interval', 'daily')}: {len(got)}/{len(symbols)}", flush=True)
             time.sleep(1)
     return got
 
@@ -206,7 +210,8 @@ def tier(cap):
     return "Large" if cap > 100_000 else "Mid" if cap > 50_000 else "Low"
 
 
-def build(sym, sector, hist, cap, session):
+def build(sym, sector, hist, cap, session, turns):
+    recent = hist.iloc[-600:]  # over two years, enough for a yearly CPR
     close = hist["Close"]
     p = float(close.iloc[-1])
     emas = [close.ewm(span=n, adjust=False).mean() for n in (20, 50, 100, 200)]
@@ -219,11 +224,12 @@ def build(sym, sector, hist, cap, session):
         "cat": tier(cap),
         "t": [int(p > e.iloc[-1]) for e in emas],
         "rsi": rsi(close),
-        "cw": {k: cpr_width(hist, k, session) for k in PERIODS},
+        "cw": {k: cpr_width(recent, k, session) for k in PERIODS},
         # Where things stood one bar earlier: close, the four EMAs, RSI average gain and loss.
         # The app adds a live price to this to update the trend and RSI between scans.
         "b": [round(float(v), 4) for v in
               (close.iloc[-2], *(e.iloc[-2] for e in emas), *rsi_averages(close.iloc[:-1]))],
+        "f": turns,
     }
 
 
@@ -231,7 +237,7 @@ def main():
     now = datetime.now(IST)
     index = load_index()
     symbols = list(index)
-    prices = fetch_prices(symbols)
+    prices = fetch_prices(symbols, start=(now.date() - timedelta(days=YEARS * 365)).isoformat())
     if len(prices) < MIN_COVERAGE * len(symbols):
         sys.exit(f"Only {len(prices)}/{len(symbols)} symbols have prices; keeping the old data")
 
@@ -246,6 +252,16 @@ def main():
 
     remember_caps({**known_caps(), **caps})
 
+    # Yahoo keeps 730 days of hourly prices, and refuses newer listings if asked for all of it
+    raw = fetch_prices(list(prices), interval="1h", start=(now.date() - timedelta(days=720)).isoformat())
+    if len(raw) < MIN_HOURLY * len(prices):
+        print(f"Only {len(raw)} symbols have hourly prices; leaving out the hourly signals")
+        raw = {}
+    none = pd.DataFrame(columns=["High", "Low", "Close"], index=pd.DatetimeIndex([]), dtype=float)
+    bars = {s: fresh.candles(h, fresh.clean_hours(raw[s], h) if s in raw else none, session, now)
+            for s, h in prices.items()}
+    latest = {f: max((b[f].index[-1] for b in bars.values() if len(b[f])), default=None) for f in fresh.FRAMES}
+
     stocks, skipped = [], {"no price": [s for s in symbols if s not in prices],
                            "stale price": [], "short history": [], "no market cap": [], "small cap": []}
     for s, h in prices.items():
@@ -259,7 +275,7 @@ def main():
         elif cap <= MIN_CAP_CR:
             skipped["small cap"].append(s)
         else:
-            stocks.append(build(s, index[s], h, cap, session))
+            stocks.append(build(s, index[s], h, cap, session, fresh.signals(bars[s], latest)))
     stocks.sort(key=lambda x: x["s"])
 
     payload = {
@@ -267,6 +283,7 @@ def main():
         "updated": now.isoformat(timespec="seconds"),
         "price_date": last_bar.isoformat(),
         "session": session.isoformat(),
+        "candles": [latest[f] and latest[f].isoformat() for f in fresh.FRAMES],  # last finished one of each
         "stocks": stocks,
     }
     text = json.dumps(payload, separators=(",", ":"), allow_nan=False)
@@ -274,6 +291,10 @@ def main():
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, OUT)
 
+    for i, f in enumerate(fresh.FRAMES):
+        n = {k: [sum(x["f"][k][i] > 1 for x in stocks), sum(x["f"][k][i] < -1 for x in stocks),
+                 sum(x["f"][k][i] == 0 for x in stocks)] for k in "ESG"}
+        print(f"Fresh on {f}, candle {latest[f]}: up/down/unknown 9-21 {n['E']}, Supertrend {n['S']}, 50-200 {n['G']}")
     for why, names in skipped.items():
         print(f"Skipped, {why}: {len(names)} {', '.join(names[:12])}")
     print(f"Wrote {len(stocks)} stocks, prices {last_bar}, CPR for {session}, {len(text) // 1024} KB")

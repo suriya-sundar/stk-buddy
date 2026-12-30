@@ -50,7 +50,7 @@ walk = [500.0]
 for _ in range(len(days) - 1):
     walk.append(round(walk[-1] * (1 + random.uniform(-0.03, 0.03)), 2))
 w = pd.DataFrame({"High": walk, "Low": walk, "Close": walk}, index=days)
-r = scan.build("X", "Y", w, 50_000, s)
+r = scan.build("X", "Y", w, 50_000, s, {})
 c, *emas, up, dn = r["b"]
 p = walk[-1]
 assert c == walk[-2]
