@@ -100,8 +100,36 @@ def fetch_prices(symbols):
     return got
 
 
+def published_caps():
+    """Market caps from the last published scan."""
+    try:
+        return {x["s"]: x["cap"] for x in json.loads(OUT.read_text(encoding="utf-8"))["stocks"]}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
 def fetch_caps(symbols):
-    """Symbol -> market cap in crores, many symbols per request."""
+    """Symbol -> market cap in crores. Yahoo sometimes leaves a few out, even large companies,
+    so ask again for those, then use the last published value: caps change little in a day."""
+    caps = ask_caps(symbols)
+    for pause in (3, 8):
+        missing = [s for s in symbols if s not in caps]
+        if not missing:
+            return caps
+        print(f"Asking again for {len(missing)} market caps")
+        time.sleep(pause)
+        caps.update(ask_caps(missing))
+    if len(caps) >= MIN_COVERAGE * len(symbols):
+        old = published_caps()
+        reused = [s for s in symbols if s not in caps and s in old]
+        caps.update({s: old[s] for s in reused})
+        if reused:
+            print(f"Using the last market cap for {', '.join(reused)}")
+    return caps
+
+
+def ask_caps(symbols):
+    """One pass over Yahoo's quotes, many symbols per request."""
     caps = {}
     for i in range(0, len(symbols), CHUNK):
         part = [s + ".NS" for s in symbols[i:i + CHUNK]]

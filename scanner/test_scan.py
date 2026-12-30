@@ -57,4 +57,21 @@ assert c == walk[-2]
 assert r["t"] == [int(p > e + (p - e) * 2 / (n + 1)) for e, n in zip(emas, (20, 50, 100, 200))]
 up, dn = (up * 13 + max(p - c, 0)) / 14, (dn * 13 + max(c - p, 0)) / 14
 assert abs(r["rsi"] - (100 - 100 / (1 + up / dn))) < 0.06
+
+# Market caps Yahoo leaves out: asked for again, then taken from the last scan, never dropped silently
+real_ask, real_old, real_sleep = scan.ask_caps, scan.published_caps, scan.time.sleep
+names, calls = [f"S{i}" for i in range(20)], []
+
+
+def flaky(symbols):
+    calls.append(list(symbols))
+    return {x: 5.0 for x in symbols if x not in ("S1", "S2") or (x == "S1" and len(calls) == 2)}
+
+
+scan.ask_caps, scan.published_caps, scan.time.sleep = flaky, lambda: {"S2": 7.0}, lambda _: None
+got = scan.fetch_caps(names)
+assert calls[1:] == [["S1", "S2"], ["S2"]] and got["S1"] == 5.0 and got["S2"] == 7.0 and len(got) == 20
+scan.ask_caps = lambda symbols: {}  # Yahoo down: the scan must fail, not republish old caps
+assert scan.fetch_caps(names) == {}
+scan.ask_caps, scan.published_caps, scan.time.sleep = real_ask, real_old, real_sleep
 print("scanner checks passed")
