@@ -1,0 +1,43 @@
+plugins { id "com.android.application" }
+
+def keys = new Properties()
+def keyFile = rootProject.file("keystore.properties")
+if (keyFile.exists()) keyFile.withInputStream { keys.load(it) }
+
+// Build the latest scan into the app, so it opens with data even before its first download
+def snapshot = tasks.register("snapshot") {
+    def src = rootProject.file("../data/market_data.json")
+    def out = file("src/main/assets/snapshot.js")
+    inputs.file(src)
+    outputs.file(out)
+    doLast { out.setText("window.SNAPSHOT = " + src.getText("UTF-8") + ";\n", "UTF-8") }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(snapshot) }
+
+android {
+    namespace "com.stkbuddy.pro"
+    compileSdk 35
+    buildToolsVersion "35.0.0"
+    defaultConfig {
+        applicationId "com.stkbuddy.pro"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+    }
+    signingConfigs {
+        release {
+            if (keyFile.exists()) {
+                storeFile rootProject.file(keys["storeFile"])
+                storePassword keys["storePassword"]
+                keyAlias keys["keyAlias"]
+                keyPassword keys["keyPassword"]
+            }
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.release } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

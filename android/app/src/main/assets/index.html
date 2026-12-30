@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>STK-BUDDY PRO</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>STK-BUDDY <span>PRO</span></h1>
+    <p class="by">ENGINEERED BY SURIYA</p>
+    <p class="market">Market: <b>NIFTY 500</b></p>
+  </div>
+  <button id="refresh" aria-label="Refresh data">Refresh</button>
+</header>
+<p id="status" role="status"></p>
+
+<input id="search" type="search" placeholder="Search symbol" aria-label="Search symbol" autocomplete="off" autocapitalize="characters" spellcheck="false">
+
+<div class="chips" id="quick" role="group" aria-label="Quick view">
+  <button data-v="">All</button><button data-v="breakout">🚀 Super Breakouts</button>
+  <button data-v="trend">📈 Strong Trends</button><button data-v="squeeze">⚡ Squeeze</button>
+</div>
+
+<p class="lab">CPR timeframes, pick one or more</p>
+<div class="chips" id="tf" role="group" aria-label="CPR timeframes">
+  <button data-v="D">Daily</button><button data-v="W">Weekly</button><button data-v="M">Monthly</button>
+  <button data-v="Q">Quarterly</button><button data-v="H">Half-yearly</button><button data-v="Y">Yearly</button>
+</div>
+
+<details id="filters">
+  <summary>Filters <b id="fcount"></b></summary>
+  <div class="grid">
+    <label>Sector<select id="sector"><option value="">All sectors</option></select></label>
+    <label>Market cap<select id="cap">
+      <option value="">All caps</option><option value="Large">Large, over ₹1L Cr</option>
+      <option value="Mid">Mid, ₹50k to 1L Cr</option><option value="Low">Low, ₹10k to 50k Cr</option></select></label>
+    <label>CPR width<select id="width">
+      <option value="">Any width</option><option value="1">Narrow, under 1%</option><option value="0.5">Under 0.5%</option>
+      <option value="0.25">Under 0.25%</option><option value="0.1">Under 0.1%</option></select></label>
+    <label>RSI<select id="rsi">
+      <option value="">Any RSI</option><option value="hi">70 and above</option><option value="mid">30 to 70</option>
+      <option value="lo">30 and below</option></select></label>
+  </div>
+  <p class="lab">Price above EMA</p>
+  <div class="chips" id="ema" role="group" aria-label="Price above EMA">
+    <button data-v="0">20</button><button data-v="1">50</button><button data-v="2">100</button><button data-v="3">200</button>
+  </div>
+  <button id="reset">Clear filters</button>
+</details>
+
+<div class="bar">
+  <span id="count"></span>
+  <label>Sort <select id="sort" aria-label="Sort by">
+    <option value="s">Name</option><option value="cw">Narrowest CPR</option><option value="cap">Market cap</option>
+    <option value="chg">Day change</option><option value="rsi">RSI</option><option value="p">Price</option></select></label>
+  <button id="dir" aria-label="Reverse sort order">⇅</button>
+</div>
+
+<p class="legend"><span class="dots"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span> Price above the 20, 50, 100 and 200 EMA, left to right</p>
+
+<main id="list"></main>
+<button id="more" hidden>Show more</button>
+<footer>For information only, not investment advice. Prices are updated by scheduled scans and are not live.</footer>
+<script src="snapshot.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+__pycache__/
+*.tmp
+.claude/
+.tools/
+.scan.log
+android/app/src/main/assets/snapshot.js
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+# Signing key: never publish. Keep a private backup, app updates need the same key.
+android/keystore.properties
+*.jks
+*.apk

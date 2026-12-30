@@ -1,0 +1,45 @@
+"""Offline checks: python scanner/test_scan.py"""
+from datetime import date, datetime
+
+import pandas as pd
+
+import scan
+
+
+def at(y, m, d, hh, mm=0):
+    return datetime(y, m, d, hh, mm, tzinfo=scan.IST)
+
+
+# Thursday during the session, after the close, Friday after the close, and Sunday
+assert scan.target_session(date(2026, 12, 24), at(2026, 12, 24, 11)) == date(2026, 12, 24)
+assert scan.target_session(date(2026, 12, 23), at(2026, 12, 23, 17)) == date(2026, 12, 24)
+assert scan.target_session(date(2026, 12, 18), at(2026, 12, 18, 17)) == date(2026, 12, 21)
+assert scan.target_session(date(2026, 12, 18), at(2026, 12, 20, 9)) == date(2026, 12, 21)
+# Weekday morning, before Yahoo has today's bar
+assert scan.target_session(date(2026, 12, 23), at(2026, 12, 24, 8)) == date(2026, 12, 24)
+
+days = [d.date() for d in pd.bdate_range("2025-01-01", "2026-12-18")]
+h = pd.DataFrame({"High": range(101, 101 + len(days)), "Low": range(99, 99 + len(days)),
+                  "Close": range(100, 100 + len(days))}, index=days, dtype=float)
+h["Close"] += 0.7
+
+
+def width(a, b):
+    x = h[(h.index >= a) & (h.index <= b)]
+    hi, lo, c = x.High.max(), x.Low.min(), x.Close.iloc[-1]
+    p = (hi + lo + c) / 3
+    return round(abs(2 * (p - (hi + lo) / 2)) / p * 100, 2)
+
+
+s = date(2026, 12, 21)
+assert scan.cpr_width(h, "D", s) == width(date(2026, 12, 18), date(2026, 12, 18))
+assert scan.cpr_width(h, "W", s) == width(date(2026, 12, 14), date(2026, 12, 18))
+assert scan.cpr_width(h, "M", s) == width(date(2026, 11, 1), date(2026, 11, 30))
+assert scan.cpr_width(h, "Q", s) == width(date(2026, 7, 1), date(2026, 9, 30))
+assert scan.cpr_width(h, "H", s) == width(date(2026, 1, 1), date(2026, 6, 30))
+assert scan.cpr_width(h, "Y", s) == width(date(2025, 1, 1), date(2025, 12, 31))
+assert scan.cpr_width(h[h.index >= date(2026, 3, 1)], "Y", s) is None
+
+assert scan.rsi(pd.Series(range(50), dtype=float)) == 100.0
+assert scan.rsi(pd.Series([1.0] * 50)) == 50.0
+print("scanner checks passed")
