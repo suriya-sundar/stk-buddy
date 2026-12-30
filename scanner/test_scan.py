@@ -42,4 +42,19 @@ assert scan.cpr_width(h[h.index >= date(2026, 3, 1)], "Y", s) is None
 
 assert scan.rsi(pd.Series(range(50), dtype=float)) == 100.0
 assert scan.rsi(pd.Series([1.0] * 50)) == 50.0
+
+# The published base plus the last price must give the same trend and RSI as the full history
+import random
+random.seed(7)
+walk = [500.0]
+for _ in range(len(days) - 1):
+    walk.append(round(walk[-1] * (1 + random.uniform(-0.03, 0.03)), 2))
+w = pd.DataFrame({"High": walk, "Low": walk, "Close": walk}, index=days)
+r = scan.build("X", "Y", w, 50_000, s)
+c, *emas, up, dn = r["b"]
+p = walk[-1]
+assert c == walk[-2]
+assert r["t"] == [int(p > e + (p - e) * 2 / (n + 1)) for e, n in zip(emas, (20, 50, 100, 200))]
+up, dn = (up * 13 + max(p - c, 0)) / 14, (dn * 13 + max(c - p, 0)) / 14
+assert abs(r["rsi"] - (100 - 100 / (1 + up / dn))) < 0.06
 print("scanner checks passed")

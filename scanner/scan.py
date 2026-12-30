@@ -146,8 +146,8 @@ def cpr_width(hist, period, session):
     return round(abs(tc - bc) / pivot * 100, 2)
 
 
-def rsi(close, n=14):
-    """Wilder's RSI, seeded with a simple average as charting tools do."""
+def rsi_averages(close, n=14):
+    """Wilder's average gain and loss, seeded with a simple average as charting tools do."""
     d = close.diff().dropna().tolist()
     if len(d) < n:
         return None
@@ -156,6 +156,14 @@ def rsi(close, n=14):
     for x in d[n:]:
         up = (up * (n - 1) + max(x, 0)) / n
         dn = (dn * (n - 1) + max(-x, 0)) / n
+    return up, dn
+
+
+def rsi(close):
+    avg = rsi_averages(close)
+    if avg is None:
+        return None
+    up, dn = avg
     if dn == 0:
         return 100.0 if up else 50.0
     return round(100 - 100 / (1 + up / dn), 1)
@@ -168,6 +176,7 @@ def tier(cap):
 def build(sym, sector, hist, cap, session):
     close = hist["Close"]
     p = float(close.iloc[-1])
+    emas = [close.ewm(span=n, adjust=False).mean() for n in (20, 50, 100, 200)]
     return {
         "s": sym,
         "sec": sector,
@@ -175,9 +184,13 @@ def build(sym, sector, hist, cap, session):
         "chg": round((p / float(close.iloc[-2]) - 1) * 100, 2),
         "cap": round(cap),
         "cat": tier(cap),
-        "t": [int(p > close.ewm(span=n, adjust=False).mean().iloc[-1]) for n in (20, 50, 100, 200)],
+        "t": [int(p > e.iloc[-1]) for e in emas],
         "rsi": rsi(close),
         "cw": {k: cpr_width(hist, k, session) for k in PERIODS},
+        # Where things stood one bar earlier: close, the four EMAs, RSI average gain and loss.
+        # The app adds a live price to this to update the trend and RSI between scans.
+        "b": [round(float(v), 4) for v in
+              (close.iloc[-2], *(e.iloc[-2] for e in emas), *rsi_averages(close.iloc[:-1]))],
     }
 
 
