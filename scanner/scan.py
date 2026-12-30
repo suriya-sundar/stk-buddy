@@ -19,6 +19,7 @@ from yfinance.data import YfData
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "market_data.json"
 LIST_CACHE = ROOT / "data" / "nifty500.csv"
+CAP_CACHE = ROOT / "data" / "caps.json"   # last known market cap of every stock, in crores
 NSE_LIST = "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"
 QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
 
@@ -100,17 +101,21 @@ def fetch_prices(symbols):
     return got
 
 
-def published_caps():
-    """Market caps from the last published scan."""
+def known_caps():
     try:
-        return {x["s"]: x["cap"] for x in json.loads(OUT.read_text(encoding="utf-8"))["stocks"]}
-    except (OSError, ValueError, KeyError):
+        return json.loads(CAP_CACHE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return {}
+
+
+def remember_caps(caps):
+    text = json.dumps({s: round(c) for s, c in sorted(caps.items())}, indent=0)
+    CAP_CACHE.write_text(text + "\n", encoding="utf-8", newline="\n")
 
 
 def fetch_caps(symbols):
     """Symbol -> market cap in crores. Yahoo sometimes leaves a few out, even large companies,
-    so ask again for those, then use the last published value: caps change little in a day."""
+    so ask again for those, then use the last known value: caps change little from day to day."""
     caps = ask_caps(symbols)
     for pause in (3, 8):
         missing = [s for s in symbols if s not in caps]
@@ -120,11 +125,11 @@ def fetch_caps(symbols):
         time.sleep(pause)
         caps.update(ask_caps(missing))
     if len(caps) >= MIN_COVERAGE * len(symbols):
-        old = published_caps()
+        old = known_caps()
         reused = [s for s in symbols if s not in caps and s in old]
         caps.update({s: old[s] for s in reused})
         if reused:
-            print(f"Using the last market cap for {', '.join(reused)}")
+            print(f"Using the last known market cap for {', '.join(reused)}")
     return caps
 
 
@@ -238,6 +243,8 @@ def main():
     caps = fetch_caps(list(prices))
     if len(caps) < MIN_COVERAGE * len(prices):
         sys.exit(f"Only {len(caps)}/{len(prices)} market caps found; keeping the old data")
+
+    remember_caps({**known_caps(), **caps})
 
     stocks, skipped = [], {"no price": [s for s in symbols if s not in prices],
                            "stale price": [], "short history": [], "no market cap": [], "small cap": []}
